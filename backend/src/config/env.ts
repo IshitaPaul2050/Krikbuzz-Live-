@@ -37,6 +37,7 @@ const envSchema = z.object({
   OPENAI_MODEL: z.string().default('gpt-4o-mini'),
   CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100).default(5),
   CHAT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+  STATIC_DIR: z.string().optional(),
 });
 
 export interface AiConfig {
@@ -69,6 +70,7 @@ export interface AppConfig {
   wsHeartbeatMs: number;
   chatRateLimitMax: number;
   chatRateLimitWindowMs: number;
+  staticDir?: string;
   ai: AiConfig;
 }
 
@@ -107,6 +109,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     wsHeartbeatMs: parsed.WS_HEARTBEAT_MS,
     chatRateLimitMax: parsed.CHAT_RATE_LIMIT_MAX,
     chatRateLimitWindowMs: parsed.CHAT_RATE_LIMIT_WINDOW_MS,
+    staticDir: parsed.STATIC_DIR?.trim() || undefined,
     ai: {
       provider: parsed.AI_PROVIDER,
       timeoutMs: parsed.AI_TIMEOUT_MS,

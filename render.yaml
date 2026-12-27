@@ -1,0 +1,48 @@
+# Render Blueprint for Krikbuzz Live
+# Deploys the React frontend, Express API, WebSocket hub (/ws), and ball simulator
+# as one unified Web Service (same origin -> zero CORS or wss:// mismatches).
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_PATH
+        value: /app/data/krikbuzz.db
+      - key: STATIC_DIR
+        value: /app/public
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      - key: SIMULATOR_INTERVAL_MS
+        value: "3000"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AI_PROVIDER
+        value: auto
+      # Optional: set in Render Dashboard to seed an admin account or enable an external LLM
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+    # Optional persistent disk (requires Starter plan or higher so SQLite survives redeploys):
+    # disk:
+    #   name: krikbuzz-data
+    #   mountPath: /app/data
+    #   sizeGB: 1

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -61,7 +63,21 @@ export function createAppWithContext({
   const app = express();
 
   app.disable('x-powered-by');
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'", 'ws:', 'wss:'],
+          workerSrc: ["'self'"],
+          manifestSrc: ["'self'"],
+        },
+      },
+    })
+  );
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -132,6 +148,21 @@ export function createAppWithContext({
   app.use('/api/matches', createChatRouter(chatService, authenticate));
   app.use('/api/matches', createAiRouter(askService, summaryService, matchesRepository));
   app.use('/api/admin', createAdminRouter(authService, authenticate, requireRole));
+
+  // Optional same-origin static frontend hosting (used by single-service Render/Docker deploys).
+  if (config.staticDir) {
+    const resolvedStaticDir = path.resolve(config.staticDir);
+    if (fs.existsSync(resolvedStaticDir)) {
+      app.use(express.static(resolvedStaticDir));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/ws')) {
+          next();
+          return;
+        }
+        res.sendFile(path.join(resolvedStaticDir, 'index.html'));
+      });
+    }
+  }
 
   // Error handling
   app.use(notFoundHandler);
