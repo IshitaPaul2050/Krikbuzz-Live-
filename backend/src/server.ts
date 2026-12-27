@@ -31,8 +31,16 @@ async function bootstrap(): Promise<void> {
   }
 
   const pubsub = await createPubSub(config.redisUrl);
-  const { app, eventBus, simulator, matchesRepository, predictionsService } =
-    createAppWithContext({ db, config });
+  const {
+    app,
+    eventBus,
+    simulator,
+    matchesRepository,
+    predictionsService,
+    chatService,
+    commentaryService,
+    summaryService,
+  } = createAppWithContext({ db, config });
   const server = http.createServer(app);
   const wsHub = new WebSocketHub(server, matchesRepository, {
     heartbeatMs: config.wsHeartbeatMs,
@@ -40,7 +48,28 @@ async function bootstrap(): Promise<void> {
     path: '/ws',
   });
 
-  // Wire match ball events -> predictions locking/scoring -> WebSocket fan-out.
+  // Connect live chat, async commentary, and innings summaries to the WebSocket hub.
+  chatService.setBroadcaster((message) => {
+    wsHub.broadcastRaw(message.matchId, { type: 'chat', matchId: message.matchId, message });
+  });
+  commentaryService.setBroadcaster((update) => {
+    wsHub.broadcastRaw(update.matchId, {
+      type: 'commentary',
+      matchId: update.matchId,
+      seq: update.seq,
+      commentary: update.commentary,
+      source: update.source,
+    });
+  });
+  summaryService.setBroadcaster((summary) => {
+    wsHub.broadcastRaw(summary.matchId, {
+      type: 'innings_summary',
+      matchId: summary.matchId,
+      summary,
+    });
+  });
+
+  // Wire match ball events: broadcast ball IMMEDIATELY, then run async commentary & summary.
   const unsubscribeBall = eventBus.onBall((event) => {
     const predictionResult = predictionsService.handleBallRecorded(event);
     wsHub.broadcastBall(event);
@@ -54,6 +83,9 @@ async function bootstrap(): Promise<void> {
         predictionResult.scored
       );
     }
+    // Non-blocking background AI jobs (never delay live delivery)
+    commentaryService.queueBallCommentary(event);
+    summaryService.queueInningsSummary(event);
   });
 
   server.listen(config.port, () => {

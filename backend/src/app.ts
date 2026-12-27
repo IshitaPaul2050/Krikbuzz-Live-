@@ -6,9 +6,19 @@ import type { Database } from './db/connection.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { createAiRouter } from './modules/ai/ai.routes.js';
+import { AskService } from './modules/ai/askService.js';
+import { CommentaryService } from './modules/ai/commentaryService.js';
+import { InningsSummaryService } from './modules/ai/inningsSummaryService.js';
+import { createLlmClient, type LlmClient } from './modules/ai/llmClient.js';
+import { ModerationService } from './modules/ai/moderationService.js';
 import { AuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import { ChatRepository } from './modules/chat/chat.repository.js';
+import { createChatRouter } from './modules/chat/chat.routes.js';
+import { ChatService } from './modules/chat/chat.service.js';
+import { SlidingWindowRateLimiter } from './modules/chat/rateLimiter.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { MatchEventBus } from './modules/matches/events.js';
 import { MatchesRepository } from './modules/matches/matches.repository.js';
@@ -25,6 +35,7 @@ export interface AppDependencies {
   enableRequestLogging?: boolean;
   eventBus?: MatchEventBus;
   simulator?: BallSimulator;
+  llmClient?: LlmClient;
 }
 
 export interface AppBundle {
@@ -33,6 +44,10 @@ export interface AppBundle {
   simulator: BallSimulator;
   matchesRepository: MatchesRepository;
   predictionsService: PredictionsService;
+  chatService: ChatService;
+  commentaryService: CommentaryService;
+  askService: AskService;
+  summaryService: InningsSummaryService;
 }
 
 export function createAppWithContext({
@@ -41,6 +56,7 @@ export function createAppWithContext({
   enableRequestLogging = config.nodeEnv !== 'test',
   eventBus: providedEventBus,
   simulator: providedSimulator,
+  llmClient: providedLlmClient,
 }: AppDependencies): AppBundle {
   const app = express();
 
@@ -78,6 +94,23 @@ export function createAppWithContext({
     matchesRepository,
     predictionsRepository
   );
+  const llmClient = providedLlmClient ?? createLlmClient(config.ai);
+  const moderationService = new ModerationService(llmClient);
+  const chatRepository = new ChatRepository(db);
+  const chatRateLimiter = new SlidingWindowRateLimiter(
+    config.chatRateLimitMax,
+    config.chatRateLimitWindowMs
+  );
+  const chatService = new ChatService(
+    matchesRepository,
+    chatRepository,
+    chatRateLimiter,
+    moderationService
+  );
+  const commentaryService = new CommentaryService(db, llmClient);
+  const askService = new AskService(matchesRepository, llmClient);
+  const summaryService = new InningsSummaryService(db, matchesRepository, llmClient);
+
   const eventBus = providedEventBus ?? new MatchEventBus();
   const simulator =
     providedSimulator ??
@@ -96,13 +129,25 @@ export function createAppWithContext({
     createMatchesRouter(matchesRepository, simulator, authenticate, requireRole)
   );
   app.use('/api/matches', createPredictionsRouter(predictionsService, authenticate));
+  app.use('/api/matches', createChatRouter(chatService, authenticate));
+  app.use('/api/matches', createAiRouter(askService, summaryService, matchesRepository));
   app.use('/api/admin', createAdminRouter(authService, authenticate, requireRole));
 
   // Error handling
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  return { app, eventBus, simulator, matchesRepository, predictionsService };
+  return {
+    app,
+    eventBus,
+    simulator,
+    matchesRepository,
+    predictionsService,
+    chatService,
+    commentaryService,
+    askService,
+    summaryService,
+  };
 }
 
 export function createApp(deps: AppDependencies): Express {

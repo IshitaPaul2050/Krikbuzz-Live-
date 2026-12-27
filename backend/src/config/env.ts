@@ -23,7 +23,34 @@ const envSchema = z.object({
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60000).default(3000),
   REDIS_URL: z.string().optional(),
   WS_HEARTBEAT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+  AI_PROVIDER: z
+    .enum(['auto', 'gemini', 'groq', 'openrouter', 'openai', 'mock'])
+    .default('auto'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('llama-3.1-8b-instant'),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_MODEL: z.string().default('meta-llama/llama-3.1-8b-instruct:free'),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().default('gpt-4o-mini'),
+  CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100).default(5),
+  CHAT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
 });
+
+export interface AiConfig {
+  provider: 'auto' | 'gemini' | 'groq' | 'openrouter' | 'openai' | 'mock';
+  timeoutMs: number;
+  geminiApiKey?: string;
+  geminiModel: string;
+  groqApiKey?: string;
+  groqModel: string;
+  openrouterApiKey?: string;
+  openrouterModel: string;
+  openaiApiKey?: string;
+  openaiModel: string;
+}
 
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -40,6 +67,9 @@ export interface AppConfig {
   simulatorIntervalMs: number;
   redisUrl?: string;
   wsHeartbeatMs: number;
+  chatRateLimitMax: number;
+  chatRateLimitWindowMs: number;
+  ai: AiConfig;
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -75,6 +105,21 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     simulatorIntervalMs: parsed.SIMULATOR_INTERVAL_MS,
     redisUrl: parsed.REDIS_URL?.trim() || undefined,
     wsHeartbeatMs: parsed.WS_HEARTBEAT_MS,
+    chatRateLimitMax: parsed.CHAT_RATE_LIMIT_MAX,
+    chatRateLimitWindowMs: parsed.CHAT_RATE_LIMIT_WINDOW_MS,
+    ai: {
+      provider: parsed.AI_PROVIDER,
+      timeoutMs: parsed.AI_TIMEOUT_MS,
+      geminiApiKey: parsed.GEMINI_API_KEY?.trim() || undefined,
+      geminiModel: parsed.GEMINI_MODEL.trim() || 'gemini-2.0-flash',
+      groqApiKey: parsed.GROQ_API_KEY?.trim() || undefined,
+      groqModel: parsed.GROQ_MODEL.trim() || 'llama-3.1-8b-instant',
+      openrouterApiKey: parsed.OPENROUTER_API_KEY?.trim() || undefined,
+      openrouterModel:
+        parsed.OPENROUTER_MODEL.trim() || 'meta-llama/llama-3.1-8b-instruct:free',
+      openaiApiKey: parsed.OPENAI_API_KEY?.trim() || undefined,
+      openaiModel: parsed.OPENAI_MODEL.trim() || 'gpt-4o-mini',
+    },
   };
 }
 

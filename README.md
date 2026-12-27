@@ -4,15 +4,19 @@ Real-time live cricket match centre with AI commentary, predictions, fan chat, a
 
 ## Current Status
 
-**Phase 3 — Real-Time System & Predictions** is complete (built on Phases 1 & 2):
+**Phase 4 — Fan Engagement & AI Integration** is complete (built on Phases 1–3):
 - Modular TypeScript + Express + `ws` backend (`backend/`)
-- Database migrations `001_initial_schema`, `002_add_ball_cycle`, and `003_add_prediction_cycle` (`node:sqlite`, WAL mode, foreign keys)
+- Database migrations `001`–`004` (`node:sqlite`, WAL mode, foreign keys)
 - JWT Auth & server-side `fan`/`admin` RBAC
 - Live ball simulator (`demo` match, every `3000ms`, infinite loop with strictly increasing `seq`)
-- WebSocket hub at `/ws?matchId=<id>&since=<seq>` with snapshot, zero-gap/zero-duplicate replay→live handoff, single-serialization fan-out, and heartbeat ping/pong
-- Optional `RedisPubSub` scaling adapter (set `REDIS_URL` and install `redis` to scale across multiple instances; defaults to `LocalPubSub`)
-- Over predictions (`POST /api/matches/:id/predictions`, `GET /api/matches/:id/predictions/me`) with server-side locking when an over starts, duplicate prevention, automatic scoring (10 / 3 / 0), and live leaderboard (`GET /api/matches/:id/leaderboard` + WebSocket broadcasts)
-- Phase 1, 2 & 3 tests including a **50-client concurrent WebSocket fan-out test (< 1 s)**
+- WebSocket hub (`/ws?matchId=<id>&since=<seq>`) with zero-gap/zero-duplicate replay→live handoff, optional Redis pub/sub scaling, and live events for balls, predictions, leaderboard, chat, commentary, and innings summaries
+- Over predictions with server-side locking, duplicate prevention, automatic 10 / 3 / 0 scoring, and live leaderboard
+- Realtime fan chat (`GET`/`POST /api/matches/:id/chat`) with **5 msgs / 10 s** rate limiting (`429` + `Retry-After`) and AI + rule moderation (**HTTP `422`**)
+- Multi-provider LLM client (Gemini, Groq, OpenRouter, OpenAI, or grounded offline fallback)
+- Non-blocking one-line AI commentary for every ball (`commentary` WS event + persisted in `balls`)
+- Grounded "Ask the Match" (`POST /api/matches/:id/ask`) with out-of-scope refusal and **post-LLM numeric hallucination guard**
+- Innings summary with 3 grounded highlights (`GET /api/matches/:id/summaries` + `innings_summary` WS event) — **G2 bonus**
+- Phase 1–4 unit, contract, AI guardrail, and 50-client WebSocket load tests
 
 See [docs/architecture.md](docs/architecture.md) for the ERD, module layout, and security notes.
 

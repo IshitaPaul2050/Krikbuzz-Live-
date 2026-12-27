@@ -131,8 +131,20 @@ erDiagram
 | `POST` | `/api/matches/:id/predictions` | Bearer JWT | Implemented (`201`, `{ prediction }`, locked once over starts) |
 | `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | Implemented (`200`, `{ predictions }`) |
 | `GET` | `/api/matches/:id/leaderboard` | Public | Implemented (`200`, `{ matchId, leaderboard }`) |
+| `GET` | `/api/matches/:id/chat?limit=<n>` | Public | Implemented (`200`, approved messages only) |
+| `POST` | `/api/matches/:id/chat` | Bearer JWT | Implemented (`201` approved, `422` moderated, `429` rate limit) |
+| `POST` | `/api/matches/:id/ask` | Public | Implemented (`200`, `{ answer, grounded, source }`) |
+| `GET` | `/api/matches/:id/summaries` | Public | Implemented (`200`, `{ matchId, summaries }` with 3 highlights) |
 | `GET` | `/api/admin/users` | Admin only | Implemented (`200`, `{ users }`) |
-| `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Implemented (`snapshot`, ordered `ball` replay, `replay_complete`, live fan-out, `prediction_locked`, `leaderboard`) |
+| `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Implemented (`snapshot`, `ball`, `replay_complete`, `prediction_locked`, `leaderboard`, `chat`, `commentary`, `innings_summary`) |
+
+## Fan Engagement & Grounded AI (Phase 4)
+
+- **Multi-provider LLM client** ([llmClient.ts](file:///d:/krikbuzzlive/backend/src/modules/ai/llmClient.ts)): Supports Gemini, Groq, OpenRouter, and OpenAI via native `fetch` with `AbortController` timeouts. Falls back transparently to grounded deterministic engines when no API key is set or an upstream LLM fails.
+- **Chat rate limit & moderation** ([rateLimiter.ts](file:///d:/krikbuzzlive/backend/src/modules/chat/rateLimiter.ts), [moderationService.ts](file:///d:/krikbuzzlive/backend/src/modules/ai/moderationService.ts)): Enforces **5 messages / 10 seconds** per user (`429` + `Retry-After`) *before* moderation so spammers cannot burn LLM quota. Runs fast rule-based safety filtering plus optional LLM moderation; blocked messages are audited in SQLite (`moderation_status = 'blocked'`), never broadcast, and return **HTTP `422`**.
+- **Non-blocking ball commentary** ([commentaryService.ts](file:///d:/krikbuzzlive/backend/src/modules/ai/commentaryService.ts)): Balls broadcast over WebSocket *immediately*; commentary runs asynchronously in the background from ball JSON only, persists to `balls.commentary`, and pushes a `commentary` WebSocket frame.
+- **Anti-hallucination "Ask the Match"** ([askService.ts](file:///d:/krikbuzzlive/backend/src/modules/ai/askService.ts)): Builds an exact `MatchFactsSnapshot` from SQLite, refuses out-of-scope questions (weather, toss, career stats, betting odds, future predictions), and **verifies every number in any LLM response** against the stored facts — rejecting ungrounded outputs and returning exact data-computed answers instead.
+- **Innings summaries (G2)** ([inningsSummaryService.ts](file:///d:/krikbuzzlive/backend/src/modules/ai/inningsSummaryService.ts)): Triggered asynchronously whenever an innings ends; saves a concise recap with 3 highlights per `(match_id, cycle, innings)` (`004_add_summary_cycle.sql`) and broadcasts `innings_summary` over WebSocket.
 
 ## Realtime Replay & Predictions (Phase 3)
 
