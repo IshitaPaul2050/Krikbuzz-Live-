@@ -16,6 +16,11 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
   ADMIN_NAME: z.string().default('Match Admin'),
+  SIMULATOR_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
+  SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60000).default(3000),
 });
 
 export interface AppConfig {
@@ -29,6 +34,8 @@ export interface AppConfig {
   adminEmail?: string;
   adminPassword?: string;
   adminName: string;
+  simulatorEnabled: boolean;
+  simulatorIntervalMs: number;
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -60,6 +67,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     adminEmail: parsed.ADMIN_EMAIL?.trim() || undefined,
     adminPassword: parsed.ADMIN_PASSWORD || undefined,
     adminName: parsed.ADMIN_NAME.trim() || 'Match Admin',
+    simulatorEnabled: parsed.SIMULATOR_ENABLED ?? parsed.NODE_ENV !== 'test',
+    simulatorIntervalMs: parsed.SIMULATOR_INTERVAL_MS,
   };
 }
 

@@ -205,17 +205,20 @@ describe('Phase 1: Foundation & Authentication', () => {
     assert.equal(asFan.status, 403);
     assert.equal(asFan.body.error.code, 'FORBIDDEN');
 
-    const asAdmin = await requestJson<{ error: { code: string } }>(
-      ctx.baseUrl,
-      '/api/matches/demo/simulate',
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${adminToken}` },
-      }
-    );
-    // Auth & RBAC pass; simulator trigger itself is scheduled for Phase 2.
-    assert.equal(asAdmin.status, 501);
-    assert.equal(asAdmin.body.error.code, 'NOT_IMPLEMENTED');
+    const asAdmin = await requestJson<{
+      matchId: string;
+      generated: number;
+      lastSeq: number;
+      balls: Array<{ seq: number }>;
+    }>(ctx.baseUrl, '/api/matches/demo/simulate', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(asAdmin.status, 200);
+    assert.equal(asAdmin.body.matchId, 'demo');
+    assert.equal(asAdmin.body.generated, 1);
+    assert.equal(asAdmin.body.balls[0].seq, 1);
+    assert.equal(asAdmin.body.lastSeq, 1);
   });
 
   it('GET /api/admin/users enforces admin role and never exposes password hashes', async () => {
@@ -255,6 +258,9 @@ describe('Phase 1: Foundation & Authentication', () => {
   });
 
   it('GET /api/matches/demo/balls?since=<seq> replays balls strictly after seq in order', async () => {
+    const startSeq = (
+      await requestJson<{ lastSeq: number }>(ctx.baseUrl, '/api/matches/demo/balls?since=0')
+    ).body.lastSeq;
     const insert = ctx.db.prepare(`
       INSERT INTO balls (
         match_id, seq, innings, over_number, ball_in_over, is_legal,
@@ -262,18 +268,18 @@ describe('Phase 1: Foundation & Authentication', () => {
         score_runs, score_wickets, score_legal_balls
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    insert.run('demo', 1, 1, 0, 1, 1, 'R Sharma', 'M Starc', 4, 0, 4, 4, 0, 1);
-    insert.run('demo', 2, 1, 0, 2, 1, 'R Sharma', 'M Starc', 0, 0, 0, 4, 0, 2);
-    insert.run('demo', 3, 1, 0, 3, 1, 'R Sharma', 'M Starc', 6, 0, 6, 10, 0, 3);
+    insert.run('demo', startSeq + 1, 1, 0, 1, 1, 'R Sharma', 'M Starc', 4, 0, 4, 4, 0, 1);
+    insert.run('demo', startSeq + 2, 1, 0, 2, 1, 'R Sharma', 'M Starc', 0, 0, 0, 4, 0, 2);
+    insert.run('demo', startSeq + 3, 1, 0, 3, 1, 'R Sharma', 'M Starc', 6, 0, 6, 10, 0, 3);
 
-    const replay = await requestJson<{ balls: Array<{ seq: number; total_runs: number }> }>(
+    const replay = await requestJson<{ balls: Array<{ seq: number; totalRuns: number }> }>(
       ctx.baseUrl,
-      '/api/matches/demo/balls?since=1'
+      `/api/matches/demo/balls?since=${startSeq + 1}`
     );
     assert.equal(replay.status, 200);
     assert.deepEqual(
       replay.body.balls.map((b) => b.seq),
-      [2, 3]
+      [startSeq + 2, startSeq + 3]
     );
   });
 

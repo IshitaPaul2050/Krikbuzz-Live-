@@ -4,14 +4,16 @@ Real-time live cricket match centre with AI commentary, predictions, fan chat, a
 
 ## Current Status
 
-**Phase 1 — Foundation & Authentication** is complete:
+**Phase 2 — Live Match Engine** is complete (built on Phase 1):
 - Modular TypeScript + Express backend (`backend/`)
-- Relational database schema (`node:sqlite`, WAL mode, foreign keys, ANSI SQL ready for PostgreSQL) covering all phases (`users`, `matches`, `balls`, `predictions`, `chat_messages`, `innings_summaries`)
-- Idempotent migrations and seed script (seeds always-live `demo` match + optional env-driven admin user)
-- Signup (`POST /api/auth/signup`), Login (`POST /api/auth/login`), Current User (`GET /api/auth/me`)
-- HS256 JWT authentication + server-side `fan`/`admin` RBAC middleware
-- Core API structure (`GET /api/health`, `GET /api/matches`, `GET /api/matches/:id/balls?since=<seq>`, admin-protected `POST /api/matches/:id/simulate` stub & `GET /api/admin/users`)
-- Contract & security integration tests
+- Relational database schema (`node:sqlite`, WAL mode, foreign keys, ANSI SQL ready for PostgreSQL) with `001_initial_schema` and `002_add_ball_cycle` migrations
+- Signup (`POST /api/auth/signup`), Login (`POST /api/auth/login`), Current User (`GET /api/auth/me`) with HS256 JWT + server-side `fan`/`admin` RBAC
+- Live ball simulator (`demo` match, automatic tick every `3000ms`, infinite loop across game cycles with strictly increasing `seq`)
+- Atomic transaction-backed ball sequencing + restart-safe state reconstruction
+- Exact scorecard engine (runs, wickets, legal-ball overs, run rate, required run rate, extras, batters, bowlers, `thisOver`)
+- Ball-by-ball replay API (`GET /api/matches/:id/balls?since=<seq>&limit=<n>`), scorecard API (`GET /api/matches/:id/scorecard`), and working admin `POST /api/matches/:id/simulate` (`step` / `start` / `stop`)
+- Typed `MatchEventBus` ready for Phase 3 WebSocket hub
+- Phase 1 & Phase 2 unit + contract tests
 
 See [docs/architecture.md](docs/architecture.md) for the ERD, module layout, and security notes.
 

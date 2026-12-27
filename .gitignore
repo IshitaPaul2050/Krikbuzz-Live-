@@ -1,23 +1,22 @@
-# Dependencies
+
 node_modules/
 npm-debug.log*
 
-# Build output
+
 dist/
 *.tsbuildinfo
 
-# Environment files
+
 .env
 .env.local
 .env.*.local
 
-# Local SQLite database files
 data/
 *.db
 *.db-shm
 *.db-wal
 
-# OS / Editor
+
 .DS_Store
 Thumbs.db
 .vscode/

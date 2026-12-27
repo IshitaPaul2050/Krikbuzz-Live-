@@ -1,36 +1,36 @@
 import { Router, type RequestHandler } from 'express';
 import { AppError } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
-import type { UserRole } from '../../types/domain.js';
+import { toBallDto, toMatchDto, type UserRole } from '../../types/domain.js';
 import type { MatchesRepository } from './matches.repository.js';
-import { ballsQuerySchema, matchIdParamSchema, type BallsQuery } from './matches.schema.js';
+import {
+  ballsQuerySchema,
+  matchIdParamSchema,
+  simulateBodySchema,
+  type BallsQuery,
+  type SimulateBody,
+} from './matches.schema.js';
+import { computeScorecard } from './scorecard.js';
+import type { BallSimulator } from './simulator.js';
 
 export function createMatchesRouter(
   matchesRepository: MatchesRepository,
+  simulator: BallSimulator,
   authenticate: RequestHandler,
   requireRole: (...roles: UserRole[]) => RequestHandler
 ): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
-    const matches = matchesRepository.listMatches().map((m) => ({
-      id: m.id,
-      title: m.title,
-      teamA: m.team_a,
-      teamB: m.team_b,
-      teamAShort: m.team_a_short,
-      teamBShort: m.team_b_short,
-      venue: m.venue,
-      format: m.format,
-      oversLimit: m.overs_limit,
-      status: m.status,
-      currentInnings: m.current_innings,
-      battingTeam: m.batting_team,
-      bowlingTeam: m.bowling_team,
-      targetRuns: m.target_runs,
-      lastSeq: m.last_seq,
-      winner: m.winner,
-    }));
+    const matches = matchesRepository.listMatches().map((m) => {
+      const cycle = m.loop_count + 1;
+      const cycleBalls = matchesRepository.getBallsForCycle(m.id, cycle);
+      const scorecard = computeScorecard(m, cycleBalls);
+      return {
+        ...toMatchDto(m),
+        score: scorecard.current,
+      };
+    });
     res.status(200).json({ matches });
   });
 
@@ -40,26 +40,35 @@ export function createMatchesRouter(
       next(new AppError(404, 'MATCH_NOT_FOUND', `Match '${req.params.id}' not found`));
       return;
     }
+
+    const cycle = match.loop_count + 1;
+    const cycleBalls = matchesRepository.getBallsForCycle(match.id, cycle);
+    const scorecard = computeScorecard(match, cycleBalls);
+    const recentBalls = cycleBalls.slice(-12).reverse().map(toBallDto);
+
     res.status(200).json({
       match: {
-        id: match.id,
-        title: match.title,
-        teamA: match.team_a,
-        teamB: match.team_b,
-        teamAShort: match.team_a_short,
-        teamBShort: match.team_b_short,
-        venue: match.venue,
-        format: match.format,
-        oversLimit: match.overs_limit,
-        status: match.status,
-        currentInnings: match.current_innings,
-        battingTeam: match.batting_team,
-        bowlingTeam: match.bowling_team,
-        targetRuns: match.target_runs,
-        lastSeq: match.last_seq,
-        winner: match.winner,
+        ...toMatchDto(match),
+        score: scorecard.current,
+        innings: scorecard.innings,
+        recentBalls,
       },
+      scorecard,
     });
+  });
+
+  router.get('/:id/scorecard', validate({ params: matchIdParamSchema }), (req, res, next) => {
+    const match = matchesRepository.findById(req.params.id);
+    if (!match) {
+      next(new AppError(404, 'MATCH_NOT_FOUND', `Match '${req.params.id}' not found`));
+      return;
+    }
+
+    const cycle = match.loop_count + 1;
+    const cycleBalls = matchesRepository.getBallsForCycle(match.id, cycle);
+    const scorecard = computeScorecard(match, cycleBalls);
+
+    res.status(200).json({ scorecard });
   });
 
   router.get(
@@ -72,29 +81,65 @@ export function createMatchesRouter(
         return;
       }
 
-      const { since } = req.query as unknown as BallsQuery;
-      const balls = matchesRepository.getBallsSince(match.id, since);
-      res.status(200).json({ balls });
+      const { since, limit } = req.query as unknown as BallsQuery;
+      const rows = matchesRepository.getBallsSince(match.id, since, limit);
+      const balls = rows.map(toBallDto);
+      const lastReturnedSeq = balls.length > 0 ? balls[balls.length - 1].seq : since;
+      const hasMore = lastReturnedSeq < match.last_seq;
+
+      res.status(200).json({
+        balls,
+        lastSeq: match.last_seq,
+        hasMore,
+      });
     }
   );
 
-  // Admin-only endpoint; simulator trigger implementation lands in Phase 2.
+  // Admin-only endpoint: manually step N balls or start/stop the demo auto-simulator.
   router.post(
     '/:id/simulate',
     authenticate,
     requireRole('admin'),
-    validate({ params: matchIdParamSchema }),
+    validate({ params: matchIdParamSchema, body: simulateBodySchema }),
     (req, res, next) => {
       const match = matchesRepository.findById(req.params.id);
       if (!match) {
         next(new AppError(404, 'MATCH_NOT_FOUND', `Match '${req.params.id}' not found`));
         return;
       }
-      res.status(501).json({
-        error: {
-          code: 'NOT_IMPLEMENTED',
-          message: 'Ball simulator trigger will be implemented in Phase 2',
-        },
+
+      const body = req.body as SimulateBody;
+
+      if (body.action === 'start') {
+        simulator.start();
+        res.status(200).json({
+          matchId: match.id,
+          running: simulator.isRunning(),
+          lastSeq: match.last_seq,
+        });
+        return;
+      }
+
+      if (body.action === 'stop') {
+        simulator.stop();
+        res.status(200).json({
+          matchId: match.id,
+          running: simulator.isRunning(),
+          lastSeq: match.last_seq,
+        });
+        return;
+      }
+
+      const events = simulator.simulateBalls(match.id, body.count);
+      const latest = events[events.length - 1];
+
+      res.status(200).json({
+        matchId: match.id,
+        generated: events.length,
+        balls: events.map((e) => e.ball),
+        match: latest.match,
+        scorecard: latest.scorecard,
+        lastSeq: latest.match.lastSeq,
       });
     }
   );

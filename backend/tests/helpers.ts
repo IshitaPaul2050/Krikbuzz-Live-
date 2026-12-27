@@ -41,6 +41,8 @@ export async function createTestContext(): Promise<TestContext> {
     adminEmail: TEST_ADMIN.email,
     adminPassword: TEST_ADMIN.password,
     adminName: TEST_ADMIN.name,
+    simulatorEnabled: false,
+    simulatorIntervalMs: 3000,
   };
 
   const app = createApp({ db, config, enableRequestLogging: false });

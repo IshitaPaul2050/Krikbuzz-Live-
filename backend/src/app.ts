@@ -10,21 +10,34 @@ import { AuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
+import { MatchEventBus } from './modules/matches/events.js';
 import { MatchesRepository } from './modules/matches/matches.repository.js';
 import { createMatchesRouter } from './modules/matches/matches.routes.js';
+import { BallSimulator } from './modules/matches/simulator.js';
 import { createAdminRouter } from './modules/users/users.routes.js';
 
 export interface AppDependencies {
   db: Database;
   config: AppConfig;
   enableRequestLogging?: boolean;
+  eventBus?: MatchEventBus;
+  simulator?: BallSimulator;
 }
 
-export function createApp({
+export interface AppBundle {
+  app: Express;
+  eventBus: MatchEventBus;
+  simulator: BallSimulator;
+  matchesRepository: MatchesRepository;
+}
+
+export function createAppWithContext({
   db,
   config,
   enableRequestLogging = config.nodeEnv !== 'test',
-}: AppDependencies): Express {
+  eventBus: providedEventBus,
+  simulator: providedSimulator,
+}: AppDependencies): AppBundle {
   const app = express();
 
   app.disable('x-powered-by');
@@ -55,18 +68,32 @@ export function createApp({
     bcryptRounds: config.bcryptRounds,
   });
   const matchesRepository = new MatchesRepository(db);
+  const eventBus = providedEventBus ?? new MatchEventBus();
+  const simulator =
+    providedSimulator ??
+    new BallSimulator(matchesRepository, eventBus, {
+      matchId: 'demo',
+      intervalMs: config.simulatorIntervalMs,
+    });
 
   const { authenticate, requireRole } = createAuthMiddleware(authService);
 
   // API routes
   app.use('/api/health', createHealthRouter());
   app.use('/api/auth', createAuthRouter(authService, authenticate));
-  app.use('/api/matches', createMatchesRouter(matchesRepository, authenticate, requireRole));
+  app.use(
+    '/api/matches',
+    createMatchesRouter(matchesRepository, simulator, authenticate, requireRole)
+  );
   app.use('/api/admin', createAdminRouter(authService, authenticate, requireRole));
 
   // Error handling
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  return app;
+  return { app, eventBus, simulator, matchesRepository };
+}
+
+export function createApp(deps: AppDependencies): Express {
+  return createAppWithContext(deps).app;
 }

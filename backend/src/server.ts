@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createApp } from './app.js';
+import { createAppWithContext } from './app.js';
 import { config } from './config/env.js';
 import { createDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
@@ -28,15 +28,22 @@ function bootstrap(): void {
     console.warn('[auth] JWT_SECRET not set — using development fallback secret.');
   }
 
-  const app = createApp({ db, config });
+  const { app, simulator } = createAppWithContext({ db, config });
   const server = http.createServer(app);
 
   server.listen(config.port, () => {
     console.log(`[server] Krikbuzz Live API listening on http://localhost:${config.port}`);
+    if (config.simulatorEnabled) {
+      simulator.start();
+      console.log(
+        `[simulator] Started auto-simulation for 'demo' match every ${config.simulatorIntervalMs}ms.`
+      );
+    }
   });
 
   const shutdown = (signal: string) => {
     console.log(`[server] Received ${signal}, shutting down gracefully...`);
+    simulator.stop();
     server.close(() => {
       db.close();
       console.log('[server] Closed HTTP server and database.');

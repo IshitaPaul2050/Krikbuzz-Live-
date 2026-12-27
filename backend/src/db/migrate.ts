@@ -5,7 +5,24 @@ import { config } from '../config/env.js';
 import { createDatabase, type Database, withTransaction } from './connection.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const INITIAL_MIGRATION_ID = '001_initial_schema';
+
+interface MigrationDef {
+  id: string;
+  filePath: string;
+}
+
+function getMigrations(): MigrationDef[] {
+  return [
+    {
+      id: '001_initial_schema',
+      filePath: path.join(__dirname, 'schema.sql'),
+    },
+    {
+      id: '002_add_ball_cycle',
+      filePath: path.join(__dirname, 'migrations', '002_add_ball_cycle.sql'),
+    },
+  ];
+}
 
 export function runMigrations(db: Database): string[] {
   db.exec(`
@@ -16,19 +33,20 @@ export function runMigrations(db: Database): string[] {
   `);
 
   const applied: string[] = [];
-  const exists = db
-    .prepare('SELECT id FROM schema_migrations WHERE id = ?')
-    .get(INITIAL_MIGRATION_ID) as { id: string } | undefined;
+  const checkStmt = db.prepare('SELECT id FROM schema_migrations WHERE id = ?');
+  const insertStmt = db.prepare('INSERT INTO schema_migrations (id) VALUES (?)');
 
-  if (!exists) {
-    const schemaPath = path.join(__dirname, 'schema.sql');
-    const sql = fs.readFileSync(schemaPath, 'utf8');
-
+  for (const migration of getMigrations()) {
+    const exists = checkStmt.get(migration.id) as { id: string } | undefined;
+    if (exists) {
+      continue;
+    }
+    const sql = fs.readFileSync(migration.filePath, 'utf8');
     withTransaction(db, () => {
       db.exec(sql);
-      db.prepare('INSERT INTO schema_migrations (id) VALUES (?)').run(INITIAL_MIGRATION_ID);
+      insertStmt.run(migration.id);
     });
-    applied.push(INITIAL_MIGRATION_ID);
+    applied.push(migration.id);
   }
 
   return applied;

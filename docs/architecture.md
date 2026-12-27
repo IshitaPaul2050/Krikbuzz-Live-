@@ -123,11 +123,20 @@ erDiagram
 | `POST` | `/api/auth/signup` | Public | Implemented (`201`, `{ token, user }`, always `fan`) |
 | `POST` | `/api/auth/login` | Public | Implemented (`200`, `{ token, user }`) |
 | `GET` | `/api/auth/me` | Bearer JWT | Implemented (`200`, `{ user }`) |
-| `GET` | `/api/matches` | Public | Implemented (`200`, `{ matches }`) |
-| `GET` | `/api/matches/:id` | Public | Implemented (`200`, `{ match }`) |
-| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Implemented (`200`, `{ balls }`) |
-| `POST` | `/api/matches/:id/simulate` | Admin only | RBAC enforced (`501` stub until Phase 2) |
+| `GET` | `/api/matches` | Public | Implemented (`200`, `{ matches }` with live `score`) |
+| `GET` | `/api/matches/:id` | Public | Implemented (`200`, `{ match, scorecard }`) |
+| `GET` | `/api/matches/:id/scorecard` | Public | Implemented (`200`, `{ scorecard }`) |
+| `GET` | `/api/matches/:id/balls?since=<seq>&limit=<n>` | Public | Implemented (`200`, `{ balls, lastSeq, hasMore }`) |
+| `POST` | `/api/matches/:id/simulate` | Admin only | Implemented (`{ action: 'step'|'start'|'stop', count }`) |
 | `GET` | `/api/admin/users` | Admin only | Implemented (`200`, `{ users }`) |
+
+## Ball Engine & Replay Guarantees (Phase 2)
+
+- **Atomic sequence assignment:** Every delivery is persisted inside a `BEGIN IMMEDIATE` SQLite transaction that computes `seq = matches.last_seq + 1`, inserts the ball, and updates `matches`.
+- **Infinite loop without resetting `seq`:** Each ball stores a `cycle` column (`002_add_ball_cycle.sql`). When the `demo` match finishes innings 2, the next tick starts `cycle + 1` from `0/0 (0.0)` while `seq` keeps strictly increasing forever so reconnecting clients never collide or miss balls.
+- **Exact scorecard math:** Runs, wickets, legal balls, overs (`floor(legal/6).(legal%6)`), run rate, required run rate, batter stats, and bowler stats are computed directly from stored balls in [scorecard.ts](file:///d:/krikbuzzlive/backend/src/modules/matches/scorecard.ts). Wides/no-balls do not increment legal balls; byes/leg-byes are not charged to bowlers; run outs are not credited to bowlers.
+- **Restart recovery:** `BallSimulator` reconstructs striker, non-striker, odd-run rotation, and bowler state directly from persisted balls if the server restarts mid-innings.
+- **Auto-simulation:** Controlled by `SIMULATOR_ENABLED` (default `true` outside tests) and `SIMULATOR_INTERVAL_MS` (default `3000` ms) with non-overlapping `setTimeout` ticks, emitting typed events via `MatchEventBus` for Phase 3 WebSocket fan-out.
 
 ## Upcoming Phases
 
