@@ -1,0 +1,137 @@
+# Krikbuzz Live Architecture
+
+## Overview
+
+Phase 1 establishes the backend API foundation, relational database schema, JWT authentication, and server-side RBAC (`fan` and `admin`) designed so subsequent phases (ball simulator, WebSocket hub, predictions, fan chat/moderation, AI commentary & Q&A, Redis pub/sub, and mobile-first frontend) plug directly into the same modular layout.
+
+## Backend Structure
+
+```text
+backend/
+├── src/
+│   ├── config/env.ts                # Zod-validated environment configuration
+│   ├── db/
+│   │   ├── connection.ts            # SQLite (node:sqlite) connection, WAL & foreign keys
+│   │   ├── schema.sql               # Full relational schema across all phases
+│   │   ├── migrate.ts               # Idempotent migration runner (schema_migrations)
+│   │   └── seed.ts                  # Idempotent demo match + optional env-driven admin seed
+│   ├── middleware/
+│   │   ├── auth.ts                  # Bearer JWT verification + DB reload + requireRole()
+│   │   ├── errorHandler.ts          # AppError + structured JSON error & 404 handlers
+│   │   ├── requestLogger.ts         # Structured request latency logging
+│   │   └── validate.ts              # Zod validator for body/query/params
+│   ├── modules/
+│   │   ├── health/                  # GET /api/health
+│   │   ├── auth/                    # signup, login, me (repository -> service -> controller)
+│   │   ├── matches/                 # matches list/detail, balls?since=<seq>, admin simulate stub
+│   │   └── users/                   # GET /api/admin/users (admin RBAC verification)
+│   ├── types/                       # Shared domain types & Express Request augmentation
+│   ├── app.ts                       # Testable Express app factory
+│   └── server.ts                    # HTTP server bootstrap + graceful shutdown
+└── tests/
+    ├── helpers.ts                   # Isolated in-memory DB & ephemeral HTTP server
+    └── phase1.test.ts               # Contract, auth, RBAC, replay & DB constraint tests
+```
+
+## Database Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    USERS ||--o{ PREDICTIONS : places
+    USERS ||--o{ CHAT_MESSAGES : sends
+    MATCHES ||--o{ BALLS : records
+    MATCHES ||--o{ PREDICTIONS : receives
+    MATCHES ||--o{ CHAT_MESSAGES : hosts
+    MATCHES ||--o{ INNINGS_SUMMARIES : summarizes
+
+    USERS {
+        text id PK
+        text email UK
+        text password_hash
+        text name
+        text role "fan | admin"
+        text created_at
+        text updated_at
+    }
+    MATCHES {
+        text id PK
+        text title
+        text team_a
+        text team_b
+        text status "scheduled | live | innings_break | completed"
+        int current_innings
+        int last_seq
+        int loop_count
+    }
+    BALLS {
+        int id PK
+        text match_id FK
+        int seq "UNIQUE(match_id, seq)"
+        int innings
+        int over_number
+        int ball_in_over
+        int is_legal
+        int total_runs
+        int is_wicket
+        int score_runs
+        int score_wickets
+        int score_legal_balls
+        text commentary
+        text commentary_status
+    }
+    PREDICTIONS {
+        text id PK
+        text match_id FK
+        text user_id FK
+        int innings
+        int over_number
+        text bucket "0-5 | 6-10 | 11+"
+        int points_awarded
+        text status "pending | locked | scored"
+    }
+    CHAT_MESSAGES {
+        text id PK
+        text match_id FK
+        text user_id FK
+        text text
+        text moderation_status "approved | blocked"
+        text moderation_reason
+    }
+    INNINGS_SUMMARIES {
+        text id PK
+        text match_id FK
+        int innings
+        text summary_text
+        text highlights_json
+    }
+```
+
+## Security Design (Phase 1)
+
+- **Password hashing:** `bcryptjs` with configurable cost factor (`BCRYPT_ROUNDS`, default `10`).
+- **Role escalation protection:** `POST /api/auth/signup` ignores any client-supplied `role` field and always assigns `role = 'fan'`. Admin accounts are seeded only from server environment variables (`ADMIN_EMAIL`, `ADMIN_PASSWORD`).
+- **JWT hardening:** HS256 explicitly pinned on both sign and verify. Production requires `JWT_SECRET` (≥ 32 chars) or refuses to boot.
+- **Live user & role check:** `authenticate` verifies the JWT signature and reloads the user from SQLite so deleted users or role changes take effect immediately.
+- **Enumeration prevention:** `POST /api/auth/login` returns the same generic `401 Invalid email or password` for unknown email and wrong password.
+- **Zero-dependency SQLite default:** Uses Node's built-in `node:sqlite` (`WAL` mode + `PRAGMA foreign_keys = ON`) with ANSI-compatible SQL so migrating to PostgreSQL in production is straightforward.
+
+## Phase 1 API Endpoints
+
+| Method | Path | Auth | Status |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | Implemented (`{ "status": "ok" }`) |
+| `POST` | `/api/auth/signup` | Public | Implemented (`201`, `{ token, user }`, always `fan`) |
+| `POST` | `/api/auth/login` | Public | Implemented (`200`, `{ token, user }`) |
+| `GET` | `/api/auth/me` | Bearer JWT | Implemented (`200`, `{ user }`) |
+| `GET` | `/api/matches` | Public | Implemented (`200`, `{ matches }`) |
+| `GET` | `/api/matches/:id` | Public | Implemented (`200`, `{ match }`) |
+| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Implemented (`200`, `{ balls }`) |
+| `POST` | `/api/matches/:id/simulate` | Admin only | RBAC enforced (`501` stub until Phase 2) |
+| `GET` | `/api/admin/users` | Admin only | Implemented (`200`, `{ users }`) |
+
+## Upcoming Phases
+
+- **Phase 2:** Ball simulator for `demo` match (≤ 3 s cadence, infinite loop), scorecard calculation, WebSocket hub (`/ws?matchId=<id>&since=<seq>`) with ordered replay before live stream.
+- **Phase 3:** Over predictions (locking, scoring 10 / 3 / 0, leaderboard) and realtime fan chat (5 msgs / 10 s rate limit, AI moderation returning HTTP 422).
+- **Phase 4:** Grounded AI ball-by-ball commentary (async, non-blocking), "Ask the match" Q&A over stored DB stats with anti-hallucination guardrails, optional innings summary.
+- **Phase 5:** Mobile-first web client, PWA/offline scorecard, load testing (50+ concurrent WebSocket clients), Redis pub/sub scaling.
