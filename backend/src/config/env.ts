@@ -21,6 +21,8 @@ const envSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v === 'true')),
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(100).max(60000).default(3000),
+  REDIS_URL: z.string().optional(),
+  WS_HEARTBEAT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
 });
 
 export interface AppConfig {
@@ -36,6 +38,8 @@ export interface AppConfig {
   adminName: string;
   simulatorEnabled: boolean;
   simulatorIntervalMs: number;
+  redisUrl?: string;
+  wsHeartbeatMs: number;
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -69,6 +73,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     adminName: parsed.ADMIN_NAME.trim() || 'Match Admin',
     simulatorEnabled: parsed.SIMULATOR_ENABLED ?? parsed.NODE_ENV !== 'test',
     simulatorIntervalMs: parsed.SIMULATOR_INTERVAL_MS,
+    redisUrl: parsed.REDIS_URL?.trim() || undefined,
+    wsHeartbeatMs: parsed.WS_HEARTBEAT_MS,
   };
 }
 

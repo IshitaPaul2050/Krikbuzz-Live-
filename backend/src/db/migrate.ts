@@ -21,6 +21,10 @@ function getMigrations(): MigrationDef[] {
       id: '002_add_ball_cycle',
       filePath: path.join(__dirname, 'migrations', '002_add_ball_cycle.sql'),
     },
+    {
+      id: '003_add_prediction_cycle',
+      filePath: path.join(__dirname, 'migrations', '003_add_prediction_cycle.sql'),
+    },
   ];
 }
 

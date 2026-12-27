@@ -4,16 +4,15 @@ Real-time live cricket match centre with AI commentary, predictions, fan chat, a
 
 ## Current Status
 
-**Phase 2 — Live Match Engine** is complete (built on Phase 1):
-- Modular TypeScript + Express backend (`backend/`)
-- Relational database schema (`node:sqlite`, WAL mode, foreign keys, ANSI SQL ready for PostgreSQL) with `001_initial_schema` and `002_add_ball_cycle` migrations
-- Signup (`POST /api/auth/signup`), Login (`POST /api/auth/login`), Current User (`GET /api/auth/me`) with HS256 JWT + server-side `fan`/`admin` RBAC
-- Live ball simulator (`demo` match, automatic tick every `3000ms`, infinite loop across game cycles with strictly increasing `seq`)
-- Atomic transaction-backed ball sequencing + restart-safe state reconstruction
-- Exact scorecard engine (runs, wickets, legal-ball overs, run rate, required run rate, extras, batters, bowlers, `thisOver`)
-- Ball-by-ball replay API (`GET /api/matches/:id/balls?since=<seq>&limit=<n>`), scorecard API (`GET /api/matches/:id/scorecard`), and working admin `POST /api/matches/:id/simulate` (`step` / `start` / `stop`)
-- Typed `MatchEventBus` ready for Phase 3 WebSocket hub
-- Phase 1 & Phase 2 unit + contract tests
+**Phase 3 — Real-Time System & Predictions** is complete (built on Phases 1 & 2):
+- Modular TypeScript + Express + `ws` backend (`backend/`)
+- Database migrations `001_initial_schema`, `002_add_ball_cycle`, and `003_add_prediction_cycle` (`node:sqlite`, WAL mode, foreign keys)
+- JWT Auth & server-side `fan`/`admin` RBAC
+- Live ball simulator (`demo` match, every `3000ms`, infinite loop with strictly increasing `seq`)
+- WebSocket hub at `/ws?matchId=<id>&since=<seq>` with snapshot, zero-gap/zero-duplicate replay→live handoff, single-serialization fan-out, and heartbeat ping/pong
+- Optional `RedisPubSub` scaling adapter (set `REDIS_URL` and install `redis` to scale across multiple instances; defaults to `LocalPubSub`)
+- Over predictions (`POST /api/matches/:id/predictions`, `GET /api/matches/:id/predictions/me`) with server-side locking when an over starts, duplicate prevention, automatic scoring (10 / 3 / 0), and live leaderboard (`GET /api/matches/:id/leaderboard` + WebSocket broadcasts)
+- Phase 1, 2 & 3 tests including a **50-client concurrent WebSocket fan-out test (< 1 s)**
 
 See [docs/architecture.md](docs/architecture.md) for the ERD, module layout, and security notes.
 

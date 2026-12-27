@@ -14,6 +14,9 @@ import { MatchEventBus } from './modules/matches/events.js';
 import { MatchesRepository } from './modules/matches/matches.repository.js';
 import { createMatchesRouter } from './modules/matches/matches.routes.js';
 import { BallSimulator } from './modules/matches/simulator.js';
+import { PredictionsRepository } from './modules/predictions/predictions.repository.js';
+import { createPredictionsRouter } from './modules/predictions/predictions.routes.js';
+import { PredictionsService } from './modules/predictions/predictions.service.js';
 import { createAdminRouter } from './modules/users/users.routes.js';
 
 export interface AppDependencies {
@@ -29,6 +32,7 @@ export interface AppBundle {
   eventBus: MatchEventBus;
   simulator: BallSimulator;
   matchesRepository: MatchesRepository;
+  predictionsService: PredictionsService;
 }
 
 export function createAppWithContext({
@@ -68,6 +72,12 @@ export function createAppWithContext({
     bcryptRounds: config.bcryptRounds,
   });
   const matchesRepository = new MatchesRepository(db);
+  const predictionsRepository = new PredictionsRepository(db);
+  const predictionsService = new PredictionsService(
+    db,
+    matchesRepository,
+    predictionsRepository
+  );
   const eventBus = providedEventBus ?? new MatchEventBus();
   const simulator =
     providedSimulator ??
@@ -85,13 +95,14 @@ export function createAppWithContext({
     '/api/matches',
     createMatchesRouter(matchesRepository, simulator, authenticate, requireRole)
   );
+  app.use('/api/matches', createPredictionsRouter(predictionsService, authenticate));
   app.use('/api/admin', createAdminRouter(authService, authenticate, requireRole));
 
   // Error handling
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  return { app, eventBus, simulator, matchesRepository };
+  return { app, eventBus, simulator, matchesRepository, predictionsService };
 }
 
 export function createApp(deps: AppDependencies): Express {

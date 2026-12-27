@@ -128,7 +128,18 @@ erDiagram
 | `GET` | `/api/matches/:id/scorecard` | Public | Implemented (`200`, `{ scorecard }`) |
 | `GET` | `/api/matches/:id/balls?since=<seq>&limit=<n>` | Public | Implemented (`200`, `{ balls, lastSeq, hasMore }`) |
 | `POST` | `/api/matches/:id/simulate` | Admin only | Implemented (`{ action: 'step'|'start'|'stop', count }`) |
+| `POST` | `/api/matches/:id/predictions` | Bearer JWT | Implemented (`201`, `{ prediction }`, locked once over starts) |
+| `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | Implemented (`200`, `{ predictions }`) |
+| `GET` | `/api/matches/:id/leaderboard` | Public | Implemented (`200`, `{ matchId, leaderboard }`) |
 | `GET` | `/api/admin/users` | Admin only | Implemented (`200`, `{ users }`) |
+| `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Implemented (`snapshot`, ordered `ball` replay, `replay_complete`, live fan-out, `prediction_locked`, `leaderboard`) |
+
+## Realtime Replay & Predictions (Phase 3)
+
+- **Zero-gap, zero-duplicate replay→live handoff:** When a client connects with `?since=<seq>`, `WebSocketHub` registers it in `replaying` mode **before** querying SQLite. Any live ball emitted during replay is queued per client. After replaying all DB balls with `seq > since` in ascending order, the hub drains the queue skipping `seq <= lastSentSeq`, switches the client to `live`, and emits `replay_complete`.
+- **Single-serialization fan-out:** Each broadcast message is `JSON.stringify`'d once and published through `RealtimePubSub` (`LocalPubSub` by default, optional `RedisPubSub` when `REDIS_URL` is configured for multi-instance scaling).
+- **Predictions lifecycle:** Over numbers are 0-indexed (`0` = `0.1..0.6`). Self-service predictions are allowed strictly before the first ball of that over is bowled (`409 OVER_LOCKED` afterwards) and unique per `(match_id, cycle, user_id, innings, over_number)` (`409 DUPLICATE_PREDICTION`).
+- **Scoring & leaderboard:** On over completion (6th legal ball) or early innings end, actual over runs map to `0-5`, `6-10`, or `11+`. Exact match = **10 pts**, adjacent bucket = **3 pts**, opposite bucket = **0 pts**. Leaderboard updates broadcast immediately over WebSocket.
 
 ## Ball Engine & Replay Guarantees (Phase 2)
 

@@ -278,3 +278,64 @@ export function toPublicUser(record: UserRecord): PublicUser {
     createdAt: record.created_at,
   };
 }
+
+export interface PredictionRecord {
+  id: string;
+  match_id: string;
+  cycle: number;
+  user_id: string;
+  innings: 1 | 2;
+  over_number: number;
+  bucket: PredictionBucket;
+  actual_runs: number | null;
+  actual_bucket: PredictionBucket | null;
+  points_awarded: number | null;
+  status: PredictionStatus;
+  created_at: string;
+  scored_at: string | null;
+}
+
+export interface PredictionDto {
+  id: string;
+  matchId: string;
+  cycle: number;
+  userId: string;
+  innings: 1 | 2;
+  over: number;
+  bucket: PredictionBucket;
+  actualRuns: number | null;
+  actualBucket: PredictionBucket | null;
+  pointsAwarded: number | null;
+  status: PredictionStatus;
+  createdAt: string;
+  scoredAt: string | null;
+}
+
+export interface LeaderboardEntryDto {
+  rank: number;
+  userId: string;
+  name: string;
+  points: number;
+  scoredCount: number;
+  exactHits: number;
+  adjacentHits: number;
+  pendingCount: number;
+}
+
+export function toPredictionDto(record: PredictionRecord): PredictionDto {
+  return {
+    id: record.id,
+    matchId: record.match_id,
+    cycle: record.cycle,
+    userId: record.user_id,
+    innings: record.innings,
+    over: record.over_number,
+    bucket: record.bucket,
+    actualRuns: record.actual_runs,
+    actualBucket: record.actual_bucket,
+    pointsAwarded: record.points_awarded,
+    status: record.status,
+    createdAt: record.created_at,
+    scoredAt: record.scored_at,
+  };
+}

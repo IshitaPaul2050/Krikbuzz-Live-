@@ -1,10 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createApp } from '../src/app.js';
+import { createAppWithContext } from '../src/app.js';
 import type { AppConfig } from '../src/config/env.js';
 import { createDatabase, type Database } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDatabase } from '../src/db/seed.js';
+import type { BallSimulator } from '../src/modules/matches/simulator.js';
+import { WebSocketHub } from '../src/modules/realtime/wsHub.js';
 
 export const TEST_ADMIN = {
   email: 'admin@krikbuzz.test',
@@ -16,7 +18,10 @@ export interface TestContext {
   db: Database;
   server: http.Server;
   baseUrl: string;
+  wsUrl: string;
   config: AppConfig;
+  simulator: BallSimulator;
+  wsHub: WebSocketHub;
   close: () => Promise<void>;
 }
 
@@ -43,10 +48,31 @@ export async function createTestContext(): Promise<TestContext> {
     adminName: TEST_ADMIN.name,
     simulatorEnabled: false,
     simulatorIntervalMs: 3000,
+    wsHeartbeatMs: 30000,
   };
 
-  const app = createApp({ db, config, enableRequestLogging: false });
+  const { app, eventBus, simulator, matchesRepository, predictionsService } =
+    createAppWithContext({ db, config, enableRequestLogging: false });
   const server = http.createServer(app);
+  const wsHub = new WebSocketHub(server, matchesRepository, {
+    heartbeatMs: config.wsHeartbeatMs,
+    path: '/ws',
+  });
+
+  const unsub = eventBus.onBall((event) => {
+    const result = predictionsService.handleBallRecorded(event);
+    wsHub.broadcastBall(event);
+    if (result.locked) {
+      wsHub.broadcastPredictionLocked(result.locked);
+    }
+    if (result.scored) {
+      wsHub.broadcastLeaderboard(
+        result.scored.matchId,
+        result.scored.leaderboard,
+        result.scored
+      );
+    }
+  });
 
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve());
@@ -54,13 +80,20 @@ export async function createTestContext(): Promise<TestContext> {
 
   const address = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${address.port}`;
+  const wsUrl = `ws://127.0.0.1:${address.port}/ws`;
 
   return {
     db,
     server,
     baseUrl,
+    wsUrl,
     config,
+    simulator,
+    wsHub,
     close: async () => {
+      simulator.stop();
+      unsub();
+      await wsHub.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
